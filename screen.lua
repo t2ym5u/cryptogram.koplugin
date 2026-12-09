@@ -20,6 +20,8 @@ local VerticalSpan    = require("ui/widget/verticalspan")
 local _               = require("i18n")
 local T               = require("ffi/util").template
 
+local DailySeed              = require("daily_seed")
+local PuzzleStats            = require("puzzle_stats")
 local ScreenBase             = require("screen_base")
 local MenuHelper             = require("menu_helper")
 local KeyboardWidget         = lrequire("common/keyboard_widget")
@@ -42,6 +44,10 @@ The same substitution is used consistently throughout the message.
 Tap a cipher letter to select it, then tap the keyboard to type your guess for the real letter.
 Typing the same guess again erases it; Clear erases every guess.
 Use logic and common word patterns to deduce the full message.
+
+Hint writes one correct letter: a wrong guess is put right first, else the most frequent letter not decoded yet. A phrase decoded with a hint does not count in the records.
+
+Daily Challenge: the same quotation under the same cipher for everyone today (in the game's language).
 ]])
 
 local GAME_RULES_FR = [[
@@ -53,6 +59,10 @@ Chaque lettre a été remplacée par une autre lettre, de façon cohérente dans
 Appuyez sur une lettre chiffrée pour la sélectionner, puis tapez votre proposition.
 Retapez la même lettre pour l'effacer ; « Effacer tout » retire toutes les propositions.
 Utilisez les motifs des mots et la fréquence des lettres pour déduire le message complet.
+
+Astuce écrit une lettre juste : une proposition fausse est corrigée d'abord, sinon la lettre non décodée la plus fréquente. Un message décodé avec une astuce ne compte pas dans les records.
+
+Défi du jour : la même citation, avec le même chiffre, pour tout le monde aujourd'hui (dans la langue du jeu).
 ]]
 
 -- A wider landscape side panel than the fleet default: the keyboard is the
@@ -73,8 +83,29 @@ function CryptogramScreen:init()
     ScreenBase.init(self)
 end
 
+-- Records (game-common's puzzle_stats.lua): phrases decoded without a
+-- hint, and the streak of days with one; a Daily Challenge decoded is
+-- reported to the Dashboard. No clock, no levels: counts only.
+function CryptogramScreen:solveRecord()
+    local b = self.board
+    if not b:isComplete() then return nil end
+    return {
+        assisted = (b.hints_used or 0) > 0,
+        daily    = b.daily and PuzzleStats.dayOfSeed(b.daily) or false,
+    }
+end
+
 function CryptogramScreen:serializeState()
     return self.board:serialize()
+end
+
+-- Saves the game. A Daily Challenge is also kept apart ("daily_state"), so
+-- that starting another game and coming back to today's challenge resumes
+-- it instead of dealing it again.
+function CryptogramScreen:_save()
+    local data = self.board:serialize()
+    self.plugin:saveState(data)
+    if self.board.daily then self.plugin:saveSetting("daily_state", data) end
 end
 
 function CryptogramScreen:buildLayout()
@@ -83,6 +114,7 @@ function CryptogramScreen:buildLayout()
     local title_bar = self:buildTitleBar(_("Cryptogram"), function()
         return {
             { text = _("New game"),     callback = function() self:onNewGame() end },
+            self:makeDailyButtonConfig(),
             { text = self:_langLabel(), callback = function() self:openLangMenu() end },
             self:makeRulesButtonConfig(GAME_RULES_EN, GAME_RULES_FR),
         }
@@ -102,6 +134,7 @@ function CryptogramScreen:buildLayout()
         self.keyboard_widget,
         VerticalSpan:new{ width = Size.span.vertical_default },
         self:buildActionBar({
+            { text = _("Hint"),  callback = function() self:onHint() end },
             { text = _("Clear"), callback = function() self:onClearAll() end },
         }),
     }
@@ -165,7 +198,7 @@ function CryptogramScreen:onCipherTap(ch)
     self.board:selectCipher(ch)
     self.board_widget:refresh()
     self:updateStatus()
-    self.plugin:saveState(self.board:serialize())
+    self:_save()
 end
 
 function CryptogramScreen:onVirtualKey(key)
@@ -173,14 +206,15 @@ function CryptogramScreen:onVirtualKey(key)
         self:updateStatus(_("Tap a cipher letter first."))
         return
     end
-    -- A key pressed on an already solved phrase must not count another win.
+    -- A key pressed on an already solved phrase must not count another win,
+    -- nor does a phrase decoded with a hint.
     local was_complete = self.board:isComplete()
     self.board:assignLetter(key)
     local is_complete = self.board:isComplete()
-    if is_complete and not was_complete then
+    if is_complete and not was_complete and self.board:getHintsUsed() == 0 then
         self.board.wins = self.board.wins + 1
     end
-    self.plugin:saveState(self.board:serialize())
+    self:_save()
     if is_complete ~= was_complete then
         -- Solving shows the source under the phrase (re-typing a letter of
         -- a solved phrase un-solves it and hides it again): new layout.
@@ -197,7 +231,7 @@ function CryptogramScreen:onClearAll()
     self.board_widget:refresh()
     self:refreshActionBar()
     self:updateStatus()
-    self.plugin:saveState(self.board:serialize())
+    self:_save()
 end
 
 function CryptogramScreen:onNewGame()
@@ -206,9 +240,51 @@ function CryptogramScreen:onNewGame()
     local wins = self.board.wins
     self.board:newGame()
     self.board.wins = wins
-    self.plugin:saveState(self.board:serialize())
+    self:_save()
     self:buildLayout()
     UIManager:setDirty(self, function() return "ui", self.dimen end)
+end
+
+-- Today's quotation in the game's language (CryptogramBoard:newDailyGame).
+-- Today's challenge already played -- on screen, or put aside by a game
+-- started since -- is resumed where it was, never dealt again.
+function CryptogramScreen:onDailyGame()
+    local lang  = self.plugin:getLang({ "fr", "en" })
+    local today = DailySeed.today()
+    local board = self.board
+    if not (board.daily == today and board.lang == lang) then
+        self:newPuzzle()  -- records: another puzzle than the one on screen
+        local wins  = board.wins
+        local saved = self.plugin:getSetting("daily_state")
+        if not (type(saved) == "table" and tonumber(saved.daily) == today
+                and saved.lang == lang and board:load(saved)) then
+            board.lang = lang
+            board:newDailyGame()
+        end
+        board.wins = wins  -- the running count is today's, not the save's
+        self:_save()
+    end
+    self:buildLayout()
+    UIManager:setDirty(self, function() return "ui", self.dimen end)
+end
+
+-- Hint: one correct letter, written in (CryptogramBoard:findHint). The
+-- phrase decoded afterwards is assisted: it does not count in the records,
+-- nor in the wins.
+function CryptogramScreen:onHint()
+    if self.board:isComplete() then return end
+    local cipher, plain = self.board:applyHint()
+    if not cipher then return end
+    self:markAssisted()
+    self:_save()
+    if self.board:isComplete() then
+        -- Decoded: the source shows under the phrase.
+        self:buildLayout()
+        UIManager:setDirty(self, function() return "ui", self.dimen end)
+        return
+    end
+    self.board_widget:refresh()
+    self:updateStatus(T(_("%1 stands for %2."), cipher, plain))
 end
 
 function CryptogramScreen:openLangMenu()
@@ -242,7 +318,8 @@ function CryptogramScreen:updateStatus(msg)
         -- The selected letter and its guess are shaded on the board itself;
         -- naming them here too only overflowed the landscape side panel.
         local decoded, total = self.board:decodedCount()
-        status = T(_("Decoded: %1/%2"), decoded, total)
+        status = self:joinStatus(self.board.daily and _("Daily Challenge") or nil,
+            T(_("Decoded: %1/%2"), decoded, total))
     end
     ScreenBase.updateStatus(self, status)
 end

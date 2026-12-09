@@ -6,6 +6,7 @@
 -- history), so a phrase does not come back before the whole list has been
 -- played; without a plugin (tests, old callers) they are plain random.
 local SeenHistory = require("seen_history")
+local DailySeed   = require("daily_seed")
 
 local _dir = debug.getinfo(1, "S").source:sub(2):match("(.*[/\\])") or "./"
 
@@ -45,6 +46,8 @@ function CryptogramBoard:new(opts)
         user_map        = {},
         selected_cipher = nil,
         wins            = opts.wins or 0,
+        daily           = nil,  -- DailySeed.today() of a Daily Challenge
+        hints_used      = 0,
     }, self)
     if not opts.defer then obj:newGame() end
     return obj
@@ -71,10 +74,29 @@ function CryptogramBoard:_pickEntry()
 end
 
 function CryptogramBoard:newGame()
-    local entry  = self:_pickEntry()
+    self:_setPhrase(self:_pickEntry())
+end
+
+-- The Daily Challenge: today's quotation of the board's language, under
+-- today's cipher -- the same for everyone today (DailySeed.run seeds
+-- math.random for both draws). Not drawn through the seen-history: the day
+-- alone picks it.
+function CryptogramBoard:newDailyGame()
+    DailySeed.run("cryptogram_" .. (self.lang == "fr" and "fr" or "en"), function()
+        local list = loadPhrases(self.lang)
+        self:_setPhrase(list[math.random(#list)])
+    end)
+    self.daily = DailySeed.today()
+end
+
+-- Enciphers `entry` ({ text, source }) under a new random cipher; a new
+-- game, no guess yet.
+function CryptogramBoard:_setPhrase(entry)
     local phrase = entry[1]
     self.phrase  = phrase
     self.source  = entry[2]
+    self.daily   = nil
+    self.hints_used = 0
 
     -- build a random bijective substitution cipher (never map letter to itself)
     local letters = {}
@@ -189,6 +211,54 @@ function CryptogramBoard:decodedCount()
 end
 
 -- ---------------------------------------------------------------------------
+-- Hint: one correct letter
+-- ---------------------------------------------------------------------------
+
+-- The cipher letter a hint reveals, or nil once the phrase is decoded: a
+-- letter guessed wrong first (in reading order), since building on it only
+-- leads further astray; else the undecoded letter used most often in the
+-- phrase (ties: the first one met), which helps most.
+function CryptogramBoard:findHint()
+    local counts, order = {}, {}
+    for i = 1, #self.ciphered do
+        local ch = self.ciphered:sub(i, i)
+        if ch >= "A" and ch <= "Z" then
+            local guess = self.user_map[ch]
+            if guess and guess ~= self.decipher_map[ch] then return ch end
+            if not guess then
+                if not counts[ch] then order[#order + 1] = ch end
+                counts[ch] = (counts[ch] or 0) + 1
+            end
+        end
+    end
+    local best
+    for _, ch in ipairs(order) do
+        if not best or counts[ch] > counts[best] then best = ch end
+    end
+    return best
+end
+
+-- Writes the right letter for the hint's cipher letter (taking it off any
+-- other cipher letter that had it: that guess was wrong), selects it and
+-- counts the hint. Returns cipher, plain -- or nil once decoded.
+function CryptogramBoard:applyHint()
+    local cipher = self:findHint()
+    if not cipher then return nil end
+    local plain = self.decipher_map[cipher]
+    for k, v in pairs(self.user_map) do
+        if v == plain then self.user_map[k] = nil end
+    end
+    self.user_map[cipher] = plain
+    self.selected_cipher = cipher
+    self.hints_used = (self.hints_used or 0) + 1
+    return cipher, plain
+end
+
+function CryptogramBoard:getHintsUsed()
+    return self.hints_used or 0
+end
+
+-- ---------------------------------------------------------------------------
 -- Persistence
 -- ---------------------------------------------------------------------------
 
@@ -207,6 +277,8 @@ function CryptogramBoard:serialize()
         user_map        = um,
         selected_cipher = self.selected_cipher,
         wins            = self.wins,
+        daily           = self.daily,
+        hints_used      = self.hints_used,
     }
 end
 
@@ -218,6 +290,8 @@ function CryptogramBoard:load(data)
     self.ciphered = data.ciphered or ""
     self.wins    = data.wins    or 0
     self.selected_cipher = data.selected_cipher
+    self.daily      = tonumber(data.daily)
+    self.hints_used = tonumber(data.hints_used) or 0
 
     self.cipher_map   = {}
     self.decipher_map = {}

@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.6.0] - 2026-12-09
+
+### Added
+- Records (menu → Records): phrases decoded, the streak of days with at
+  least one, and the best streak.
+- Daily Challenge (menu → Daily Challenge, and in the Dashboard's daily
+  rotation): the same quotation under the same cipher for everyone today,
+  in the game's language (English and French have their own). Decoding it
+  ticks the Dashboard's tile and counts for its streak. Today's challenge
+  resumes where it was, even after another game was started in between.
+- Hint (under the keyboard): writes one correct letter -- a wrong guess is
+  put right first, else the most frequent letter not decoded yet. A phrase
+  decoded with a hint counts neither in the records nor in the wins.
+
+### Changed
+- Picks up game-common 1.24.0: the shared Display setting (larger text,
+  thicker grid lines, landscape controls on the left), Records and Daily
+  Challenge solves, board zoom where cells are small.
+
+
 ## [1.5.8] - 2026-12-09
 
 ### Changed

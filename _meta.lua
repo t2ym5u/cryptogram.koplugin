@@ -2,5 +2,5 @@ local _ = require("gettext")
 return {
     fullname    = _("Cryptogram"),
     description = _("Substitution cipher word puzzle"),
-    version     = "1.5.8",
+    version     = "1.6.0",
 }
