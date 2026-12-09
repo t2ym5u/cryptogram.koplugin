@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.7.0] - 2026-12-09
+
+### Added
+- Twice as many English phrases: 1,382 (was 581), mostly idioms, similes
+  and proverbs, plus titles of public-domain tales, fables and novels,
+  nursery rhymes, carols and famous lines from public-domain authors. The
+  game still deals every phrase once before any repeats (history of 1,500).
+
+### Changed
+- Picks up game-common 1.25.0: board zoom with clue bands on every side,
+  board refreshes through the screen.
+- The English Daily Challenge draws from the bigger list, so the English
+  daily phrase changes once on the day this version is installed.
+- No phrase comes from a work still under copyright or trademark any
+  more: film and TV lines and titles (Casablanca, Star Wars, The Wizard
+  of Oz film, Toy Story, Kaamelott, the French comedies and classics...),
+  comics (Astérix, Tintin, Lucky Luke, Le Petit Nicolas, the Shadoks),
+  Tolkien, C. S. Lewis, Roald Dahl, Dr. Seuss and The Little Prince.
+  English: 1,327 phrases (was 1,382); French: 1,013 (was 1,061). "Mirror
+  mirror on the wall" is now credited to the Brothers Grimm, "La Guerre
+  des boutons" to Louis Pergaud and "La Belle et la Bête" to Madame
+  Leprince de Beaumont. Daily phrases in both languages change once.
+
 ## [1.6.0] - 2026-12-09
 
 ### Added
